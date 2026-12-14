@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CYP 代謝交互作用模擬 CYP Metabolism Sim</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:#0f172a;color:#e2e8f0;line-height:1.55}
+header{padding:22px 16px 8px;max-width:1120px;margin:auto}h1{margin:0;font-size:clamp(1.4rem,4vw,2.1rem)}h1 span{color:#38bdf8;font-size:.62em;display:block;letter-spacing:.04em}
+.sub{color:#94a3b8;margin:6px 0}.banner{max-width:1120px;margin:10px auto;padding:12px 16px;background:#451a03;border:1px solid #f59e0b;border-radius:12px;color:#fde68a}
+main{max-width:1120px;margin:auto;padding:8px 16px 24px;display:grid;gap:16px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+label{display:block;font-size:.9rem;color:#cbd5e1;margin:10px 0 2px}label b{color:#38bdf8;float:right}
+input[type=range]{width:100%;accent-color:#38bdf8}select{width:100%;padding:8px;border-radius:8px;background:#0f172a;color:#e2e8f0;border:1px solid #475569}
+button{background:#0ea5e9;color:#fff;border:0;border-radius:999px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer;font-size:.92rem}
+button.alt{background:#334155}button:hover{filter:brightness(1.15)}
+canvas{width:100%;height:auto;background:#0b1220;border-radius:12px;display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:10px}.stat .v{font-size:1.45rem;font-weight:700;color:#38bdf8}.stat .k{font-size:.82rem;color:#94a3b8}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:5px 8px;border-bottom:1px solid #334155;text-align:right}th:first-child,td:first-child{text-align:left}
+.bar{height:10px;background:#38bdf8;border-radius:5px;min-width:2px}
+code{background:#0f172a;padding:1px 6px;border-radius:6px;color:#7dd3fc}.note{color:#94a3b8;font-size:.9rem}
+footer{max-width:1120px;margin:auto;padding:0 16px 28px;color:#94a3b8;font-size:.88rem}
+.legend{font-size:.88rem;color:#cbd5e1}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 10px}
+</style>
+</head>
+<body>
+<header>
+<h1>CYP 代謝交互作用模擬 <span>CYP METABOLISM SIM</span></h1>
+<p class="sub">示意藥物 A（受質）經三條示意 CYP 酵素途徑 E1／E2／E3 代謝；示意藥物 B（作用藥）可造成可逆抑制、時間依賴性抑制（機制型失活）或酵素誘導。耦合 ODE 同時追蹤藥物濃度與酵素量，看清除率與血中濃度如何隨時間改變。</p>
+</header>
+<div class="banner">⚠ <b>非醫療建議</b>：本頁所有藥物皆為<b>示意藥物 A／B／C</b>、參數皆為<b>示意參數</b>，僅供教育用途，絕不可用於臨床判斷、處方或劑量調整。酵素 E1／E2／E3 為示意亞型，不對應任何真實藥物交互作用數據。</div>
+<main>
+<section class="card">
+<h2>情境預設</h2>
+<div id="presets">
+<button data-preset="none">無交互作用</button>
+<button data-preset="reversible">可逆抑制</button>
+<button data-preset="tdi">時間依賴性抑制</button>
+<button data-preset="induction">酵素誘導</button>
+<button data-preset="mixed">混合（可逆＋失活）</button>
+<button data-preset="compensation" class="alt">多酵素代償</button>
+</div>
+<p class="note">示意藥物 A 每 24 小時給藥一次（任意單位）；示意藥物 B 於第 <span id="startEcho">3</span> 天開始、每日給藥，停藥後觀察酵素恢復速度——可逆抑制隨 B 清除而消失，機制型失活則須等新酵素合成（由酵素半衰期決定）。</p>
+</section>
+
+<div class="grid">
+<section class="card">
+<h2>代謝途徑分率 f<sub>m</sub></h2>
+<label>E1 途徑分率 f<sub>m1</sub> <b id="fm1v"></b></label><input type="range" id="fm1" min="0" max="0.9" step="0.05">
+<label>E2 途徑分率 f<sub>m2</sub> <b id="fm2v"></b></label><input type="range" id="fm2" min="0" max="0.9" step="0.05">
+<label>E3 途徑分率 f<sub>m3</sub> <b id="fm3v"></b></label><input type="range" id="fm3" min="0" max="0.9" step="0.05">
+<p class="note" id="fmNote"></p>
+<label>作用模式</label>
+<select id="modeSelect">
+<option value="none">無作用</option>
+<option value="reversible">可逆競爭抑制</option>
+<option value="tdi">時間依賴性抑制（機制型失活）</option>
+<option value="induction">酵素誘導（合成增加）</option>
+<option value="mixed">混合：可逆＋機制型失活</option>
+</select>
+</section>
+<section class="card">
+<h2>示意藥物 B（作用藥）</h2>
+<label>B 劑量強度（相對 K<sub>i</sub>，任意單位） <b id="strengthv"></b></label><input type="range" id="strength" min="0" max="20" step="0.5">
+<label>B 半衰期（小時） <b id="perpHalfv"></b></label><input type="range" id="perpHalf" min="4" max="48" step="1">
+<label>B 開始日 <b id="startDayv"></b></label><input type="range" id="startDay" min="0" max="10" step="1">
+<label>B 停藥日 <b id="stopDayv"></b></label><input type="range" id="stopDay" min="1" max="14" step="1">
+<label><input type="checkbox" id="logToggle"> 濃度圖使用對數尺度</label>
+</section>
+<section class="card">
+<h2>酵素動力學</h2>
+<label>機制型失活速率 k<sub>inact</sub>（/小時） <b id="kinactv"></b></label><input type="range" id="kinact" min="0" max="0.2" step="0.01">
+<label>誘導最大合成倍增 E<sub>max</sub> <b id="emaxv"></b></label><input type="range" id="emax" min="0" max="6" step="0.25">
+<label>酵素降解半衰期（小時） <b id="enzHalfv"></b></label><input type="range" id="enzHalf" min="12" max="120" step="2">
+<p class="note">選擇性（示意）：B 對 E1 作用最強、E2 約五分之一、E3 幾乎不受抑制；誘導則作用於 E1／E2／E3（權重 1／0.6／0.2）。</p>
+</section>
+</div>
+
+<section class="card">
+<h2>結果指標（相對無 B 的基準）</h2>
+<div class="stats">
+<div class="stat"><div class="v" id="stPeak">–</div><div class="k">每日 AUC 比峰值 AUCR</div></div>
+<div class="stat"><div class="v" id="stFinal">–</div><div class="k">最後一日 AUC 比</div></div>
+<div class="stat"><div class="v" id="stCmax">–</div><div class="k">C<sub>max</sub> 比（峰值日）</div></div>
+<div class="stat"><div class="v" id="stCL">–</div><div class="k">清除率因子最低點（相對基準）</div></div>
+<div class="stat"><div class="v" id="stEnz">–</div><div class="k">E1 有效活性極值</div></div>
+<div class="stat"><div class="v" id="stStatic">–</div><div class="k">靜態公式預測 AUCR（穩態近似）</div></div>
+</div>
+<p class="note" id="verdict"></p>
+</section>
+
+<section class="card">
+<h2>示意藥物 A 血中濃度（14 天）</h2>
+<p class="legend"><span class="dot" style="background:#94a3b8"></span>無 B 基準<span class="dot" style="background:#38bdf8"></span>有 B 交互作用<span class="dot" style="background:#f59e0b"></span>B 濃度（相對 K<sub>i</sub>，右側概念尺度）</p>
+<canvas id="concCanvas" width="960" height="360"></canvas>
+</section>
+
+<section class="card">
+<h2>酵素有效活性（相對基準 = 1）</h2>
+<p class="legend"><span class="dot" style="background:#38bdf8"></span>E1<span class="dot" style="background:#a78bfa"></span>E2<span class="dot" style="background:#34d399"></span>E3<span class="dot" style="background:#f472b6"></span>總清除率因子</p>
+<canvas id="enzCanvas" width="960" height="300"></canvas>
+</section>
+
+<div class="grid">
+<section class="card">
+<h2>每日 AUC 比</h2>
+<table><thead><tr><th>日</th><th>AUCR</th><th style="text-align:left">相對大小</th></tr></thead><tbody id="dailyTable"></tbody></table>
+</section>
+<section class="card">
+<h2>模型方程式</h2>
+<p>清除率：<code>CL(t)=CL₀·[f_other+Σ f_mi·E_i(t)/(1+s_i·x)]</code>，x 為 B 濃度相對 K<sub>i</sub>，s<sub>i</sub> 為選擇性。</p>
+<p>酵素量 ODE：<code>dE_i/dt = k_deg·(合成倍率 − E_i) − k_inact·s_i·x/(1+x)·E_i</code>；誘導時合成倍率 = <code>1+E_max·w_i·x/(1+x)</code>。</p>
+<p>藥物 A：腸道吸收室 → 中央室，<code>dA/dt = k_a·A_gut − CL(t)/V·A</code>，以 RK4 積分（dt=0.05 小時）。</p>
+<p>靜態 AUCR 近似：<code>1/[f_other+Σ f_mi·E_i,ss/(1+s_i·x)]</code>——與動態模擬對照，可見靜態公式忽略了酵素失活／恢復的時間延遲。</p>
+<p class="note">關鍵直覺：f<sub>m</sub> 越集中於單一酵素，抑制的衝擊越大；多途徑代償與 f_other（非 CYP 清除）會給 AUCR 設定上限 1/f_other。</p>
+</section>
+</div>
+</main>
+<footer>非營利教育用途 · 示意藥物與示意參數 · 非醫療建議，絕不可用於臨床決策。本站不收集任何資料，所有計算皆在本機瀏覽器完成。</footer>
+
+<script>
+(function(){
+'use strict';
+var SEL=[1,0.2,0];        // inhibition selectivity E1,E2,E3 (illustrative)
+var IND_W=[1,0.6,0.2];    // induction weights
+var KDEG_MULT=[1,0.8,1.2];
+var VICTIM={dose:100,ka:1.0,V:50,CL0:5,intervalH:24};
+var state={fm:[0.6,0.25,0.05],mode:'reversible',strength:6,perpHalf:12,startDay:3,stopDay:10,
+  kinact:0.06,emax:3,enzHalf:36,log:false,preset:'reversible'};
+
+function normalizeFm(fm){
+  var s=fm[0]+fm[1]+fm[2],cap=0.95,out=fm.slice();
+  if(s>cap){var f=cap/s;out=fm.map(function(v){return v*f;});s=cap;}
+  return {fm:out,fOther:Math.max(0,1-s)};
+}
+function revFactors(x,mode){
+  if(mode!=='reversible'&&mode!=='mixed')return [1,1,1];
+  return SEL.map(function(s){return 1/(1+s*x);});
+}
+function synthesisFold(x,mode,emax){
+  if(mode!=='induction')return [1,1,1];
+  return IND_W.map(function(w){return 1+emax*w*x/(1+x);});
+}
+function inactRates(x,mode,kinact){
+  if(mode!=='tdi'&&mode!=='mixed')return [0,0,0];
+  return SEL.map(function(s){return kinact*s*x/(1+x);});
+}
+// Steady-state enzyme amount at constant perpetrator level x (relative to Ki)
+function enzymeSteadyState(x,opts){
+  opts=opts||state;
+  var kdeg=Math.LN2/opts.enzHalf,syn=synthesisFold(x,opts.mode,opts.emax),inact=inactRates(x,opts.mode,opts.kinact);
+  return [0,1,2].map(function(i){
+    var kd=kdeg*KDEG_MULT[i];
+    return kd*syn[i]/(kd+inact[i]);
+  });
+}
+function clearanceFactor(fmInfo,enzyme,rev){
+  var f=fmInfo.fOther;
+  for(var i=0;i<3;i++)f+=fmInfo.fm[i]*enzyme[i]*rev[i];
+  return f;
+}
+function staticAUCR(x,opts){
+  opts=opts||state;
+  var info=normalizeFm(opts.fm);
+  var eff=enzymeSteadyState(x,opts),rev=revFactors(x,opts.mode);
+  return 1/clearanceFactor(info,eff,rev);
+}
+// Coupled ODE simulation. State: [gutA, A, gutB, B, E1, E2, E3]; B amount = x (V=1, units of Ki)
+function simulate(opts){
+  opts=Object.assign({},state,opts||{});
+  var days=opts.days||14,dt=opts.dt||0.05,steps=Math.round(days*24/dt);
+  var info=normalizeFm(opts.fm);
+  var kdeg=Math.LN2/opts.enzHalf,keB=Math.LN2/opts.perpHalf,kaB=0.8;
+  var y=[0,0,0,0,1,1,1];
+  var t=[],conc=[],xArr=[],enz=[[],[],[]],clF=[];
+  function deriv(y){
+    var x=Math.max(0,y[3]);
+    var rev=revFactors(x,opts.mode),syn=synthesisFold(x,opts.mode,opts.emax),inact=inactRates(x,opts.mode,opts.kinact);
+    var cf=clearanceFactor(info,[y[4],y[5],y[6]],rev);
+    var d=[-VICTIM.ka*y[0],
+           VICTIM.ka*y[0]-VICTIM.CL0*cf/VICTIM.V*y[1],
+           -kaB*y[2],
+           kaB*y[2]-keB*y[3]];
+    for(var i=0;i<3;i++){var kd=kdeg*KDEG_MULT[i];d.push(kd*(syn[i]-y[4+i])-inact[i]*y[4+i]);}
+    return d;
+  }
+  function doseEvents(time){
+    var eps=1e-9;
+    if(Math.abs(time%VICTIM.intervalH)<eps||Math.abs(time%VICTIM.intervalH-VICTIM.intervalH)<eps){
+      if(time<days*24-eps)y[0]+=VICTIM.dose;
+      var day=Math.floor(time/24);
+      if(opts.mode!=='none'&&day>=opts.startDay&&day<opts.stopDay)y[2]+=opts.strength;
+    }
+  }
+  for(var n=0;n<=steps;n++){
+    var time=n*dt;
+    doseEvents(time);
+    var x=Math.max(0,y[3]),rev=revFactors(x,opts.mode);
+    t.push(time/24);conc.push(y[1]/VICTIM.V);xArr.push(x);
+    for(var i=0;i<3;i++)enz[i].push(y[4+i]*rev[i]);
+    clF.push(clearanceFactor(info,[y[4],y[5],y[6]],rev));
+    if(n===steps)break;
+    var k1=deriv(y),y2=y.map(function(v,j){return v+dt/2*k1[j];}),
+        k2=deriv(y2),y3=y.map(function(v,j){return v+dt/2*k2[j];}),
+        k3=deriv(y3),y4=y.map(function(v,j){return v+dt*k3[j];}),k4=deriv(y4);
+    y=y.map(function(v,j){return v+dt/6*(k1[j]+2*k2[j]+2*k3[j]+k4[j]);});
+  }
+  // daily AUC (trapezoid over each 24h block) and Cmax
+  var perDay=Math.round(24/dt),dailyAUC=[],dailyCmax=[];
+  for(var d=0;d<days;d++){
+    var auc=0,cmax=0;
+    for(var m=0;m<perDay;m++){var idx=d*perDay+m;auc+=(conc[idx]+conc[idx+1])/2*dt;if(conc[idx]>cmax)cmax=conc[idx];}
+    dailyAUC.push(auc);dailyCmax.push(cmax);
+  }
+  return {t:t,conc:conc,x:xArr,enz:enz,clF:clF,dailyAUC:dailyAUC,dailyCmax:dailyCmax,dt:dt,days:days,fmInfo:info};
+}
+function compare(opts){
+  var inter=simulate(opts),base=simulate(Object.assign({},opts||{},{mode:'none',strength:0}));
+  var aucr=inter.dailyAUC.map(function(a,i){return a/base.dailyAUC[i];});
+  var cmaxr=inter.dailyCmax.map(function(a,i){return a/base.dailyCmax[i];});
+  var peak=Math.max.apply(null,aucr),peakDay=aucr.indexOf(peak);
+  return {inter:inter,base:base,aucr:aucr,cmaxr:cmaxr,peakAUCR:peak,peakDay:peakDay,
+    finalAUCR:aucr[aucr.length-1],cmaxRatioAtPeak:cmaxr[peakDay],
+    minCLF:Math.min.apply(null,inter.clF),
+    enz1Min:Math.min.apply(null,inter.enz[0]),enz1Max:Math.max.apply(null,inter.enz[0])};
+}
+var PRESETS={
+  none:{mode:'none',strength:0},
+  reversible:{mode:'reversible',fm:[0.6,0.25,0.05],strength:6,perpHalf:12,startDay:3,stopDay:10},
+  tdi:{mode:'tdi',fm:[0.6,0.25,0.05],strength:6,kinact:0.06,enzHalf:36,perpHalf:12,startDay:3,stopDay:10},
+  induction:{mode:'induction',fm:[0.6,0.25,0.05],strength:6,emax:3,enzHalf:36,startDay:3,stopDay:10},
+  mixed:{mode:'mixed',fm:[0.7,0.15,0.05],strength:8,kinact:0.05,enzHalf:48,startDay:3,stopDay:10},
+  compensation:{mode:'reversible',fm:[0.3,0.3,0.25],strength:10,startDay:3,stopDay:10}
+};
+function setPreset(name){
+  if(!PRESETS[name])return false;
+  Object.assign(state,JSON.parse(JSON.stringify(PRESETS[name])));state.preset=name;
+  syncControls();render();return true;
+}
+// ---------- UI ----------
+function $(id){return document.getElementById(id);}
+function fmt(v,d){return (v==null||!isFinite(v))?'–':v.toFixed(d==null?2:d);}
+var sliderMap=[['fm1',function(){return state.fm[0];},function(v){state.fm[0]=v;}],
+ ['fm2',function(){return state.fm[1];},function(v){state.fm[1]=v;}],
+ ['fm3',function(){return state.fm[2];},function(v){state.fm[2]=v;}],
+ ['strength',function(){return state.strength;},function(v){state.strength=v;}],
+ ['perpHalf',function(){return state.perpHalf;},function(v){state.perpHalf=v;}],
+ ['startDay',function(){return state.startDay;},function(v){state.startDay=v;}],
+ ['stopDay',function(){return state.stopDay;},function(v){state.stopDay=v;}],
+ ['kinact',function(){return state.kinact;},function(v){state.kinact=v;}],
+ ['emax',function(){return state.emax;},function(v){state.emax=v;}],
+ ['enzHalf',function(){return state.enzHalf;},function(v){state.enzHalf=v;}]];
+function syncControls(){
+  sliderMap.forEach(function(m){var el=$(m[0]);if(el)el.value=m[1]();});
+  $('modeSelect').value=state.mode;$('logToggle').checked=!!state.log;
+}
+function syncLabels(){
+  $('fm1v').textContent=fmt(state.fm[0]);$('fm2v').textContent=fmt(state.fm[1]);$('fm3v').textContent=fmt(state.fm[2]);
+  $('strengthv').textContent=fmt(state.strength,1);$('perpHalfv').textContent=state.perpHalf;
+  $('startDayv').textContent=state.startDay;$('stopDayv').textContent=state.stopDay;
+  $('kinactv').textContent=fmt(state.kinact);$('emaxv').textContent=fmt(state.emax,2);$('enzHalfv').textContent=state.enzHalf;
+  $('startEcho').textContent=state.startDay;
+  var info=normalizeFm(state.fm);
+  $('fmNote').textContent='正規化後 f_m = ['+info.fm.map(function(v){return fmt(v);}).join(', ')+']，非 CYP 清除分率 f_other = '+fmt(info.fOther)+'（AUCR 理論上限 ≈ '+fmt(1/Math.max(info.fOther,0.01),1)+'）。';
+}
+function drawChart(canvas,series,yLabel,logY){
+  if(!canvas||!canvas.getContext)return;
+  var ctx=canvas.getContext('2d');if(!ctx)return;
+  var W=canvas.width,H=canvas.height,padL=56,padR=14,padT=14,padB=34;
+  ctx.clearRect(0,0,W,H);
+  var xMax=0,yMax=0,yMin=Infinity;
+  series.forEach(function(s){s.x.forEach(function(v){if(v>xMax)xMax=v;});
+    s.y.forEach(function(v){var vv=logY?Math.log10(Math.max(v,1e-3)):v;if(vv>yMax)yMax=vv;if(vv<yMin)yMin=vv;});});
+  if(!logY)yMin=Math.min(0,yMin);
+  if(yMax<=yMin)yMax=yMin+1;
+  var X=function(v){return padL+(W-padL-padR)*v/xMax;};
+  var Y=function(v){var vv=logY?Math.log10(Math.max(v,1e-3)):v;return H-padB-(H-padT-padB)*(vv-yMin)/(yMax-yMin);};
+  ctx.strokeStyle='#334155';ctx.fillStyle='#94a3b8';ctx.font='12px system-ui';ctx.lineWidth=1;
+  for(var g=0;g<=4;g++){var val=yMin+(yMax-yMin)*g/4,yy=H-padB-(H-padT-padB)*g/4;
+    ctx.beginPath();ctx.moveTo(padL,yy);ctx.lineTo(W-padR,yy);ctx.stroke();
+    ctx.fillText(logY?fmt(Math.pow(10,val),2):fmt(val),6,yy+4);}
+  for(var d=0;d<=xMax;d+=2)ctx.fillText(d+'天',X(d)-8,H-12);
+  ctx.fillText(yLabel,6,12);
+  // perpetrator window shading
+  ctx.fillStyle='rgba(245,158,11,0.08)';
+  ctx.fillRect(X(state.startDay),padT,X(Math.min(state.stopDay,xMax))-X(state.startDay),H-padT-padB);
+  series.forEach(function(s){
+    ctx.strokeStyle=s.color;ctx.lineWidth=s.width||2;ctx.beginPath();
+    var step=Math.max(1,Math.floor(s.x.length/900));
+    for(var i=0;i<s.x.length;i+=step){var px=X(s.x[i]),py=Y(s.y[i]);if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py);}
+    ctx.stroke();});
+}
+var lastResult=null;
+function render(){
+  syncLabels();
+  var r=compare(state);lastResult=r;
+  $('stPeak').textContent=fmt(r.peakAUCR)+'×';
+  $('stFinal').textContent=fmt(r.finalAUCR)+'×';
+  $('stCmax').textContent=fmt(r.cmaxRatioAtPeak)+'×';
+  $('stCL').textContent=fmt(r.minCLF);
+  $('stEnz').textContent=state.mode==='induction'?fmt(r.enz1Max)+'×':fmt(r.enz1Min);
+  // static prediction at a representative steady x: mean x during dosing window
+  var xs=r.inter.x.filter(function(_,i){var d=r.inter.t[i];return d>=state.startDay+2&&d<state.stopDay;});
+  var xMean=xs.length?xs.reduce(function(a,b){return a+b;},0)/xs.length:0;
+  $('stStatic').textContent=fmt(staticAUCR(xMean,state))+'×';
+  var v=$('verdict');
+  if(state.mode==='none'||state.strength===0)v.textContent='目前無作用藥：AUCR 應恆為 1，作為對照基準。';
+  else if(r.peakAUCR>1.25)v.textContent='抑制使示意藥物 A 暴露上升，峰值出現在第 '+(r.peakDay+1)+' 日。注意停藥後恢復速度：'+(state.mode==='reversible'?'可逆抑制隨 B 清除而快速消失。':'機制型失活須等待新酵素合成，恢復由酵素半衰期主導，遠慢於 B 本身的清除。');
+  else if(r.peakAUCR<0.9||r.finalAUCR<0.9)v.textContent='誘導使酵素量上升、清除加快，示意藥物 A 暴露下降（AUCR < 1）；誘導與去誘導都以酵素半衰期的時間尺度緩慢發生。';
+  else v.textContent='此參數組合下交互作用幅度有限——多途徑代償或 f_other 佔比較高時，單一酵素受影響的衝擊被稀釋。';
+  var tbody=$('dailyTable');tbody.innerHTML='';
+  r.aucr.forEach(function(a,i){
+    var tr=document.createElement('tr');
+    tr.innerHTML='<td>第 '+(i+1)+' 日</td><td>'+fmt(a)+'×</td><td style="text-align:left"><div class="bar" style="width:'+Math.min(100,a*22)+'%"></div></td>';
+    tbody.appendChild(tr);
+  });
+  drawChart($('concCanvas'),[
+    {x:r.base.t,y:r.base.conc,color:'#94a3b8'},
+    {x:r.inter.t,y:r.inter.conc,color:'#38bdf8',width:2.5},
+    {x:r.inter.t,y:r.inter.x.map(function(v){return v*0.25;}),color:'#f59e0b'}
+  ],'濃度（任意單位）',state.log);
+  drawChart($('enzCanvas'),[
+    {x:r.inter.t,y:r.inter.enz[0],color:'#38bdf8'},
+    {x:r.inter.t,y:r.inter.enz[1],color:'#a78bfa'},
+    {x:r.inter.t,y:r.inter.enz[2],color:'#34d399'},
+    {x:r.inter.t,y:r.inter.clF,color:'#f472b6',width:2.5}
+  ],'相對活性',false);
+}
+function bind(){
+  sliderMap.forEach(function(m){
+    var el=$(m[0]);if(!el)return;
+    el.addEventListener('input',function(){m[2](parseFloat(el.value));state.preset='custom';render();});
+  });
+  $('modeSelect').addEventListener('change',function(){state.mode=this.value;render();});
+  $('logToggle').addEventListener('change',function(){state.log=this.checked;render();});
+  var btns=document.querySelectorAll('#presets button');
+  Array.prototype.forEach.call(btns,function(b){b.addEventListener('click',function(){setPreset(b.getAttribute('data-preset'));});});
+}
+bind();syncControls();render();
+window.__app={state:state,simulate:simulate,compare:compare,staticAUCR:staticAUCR,
+  enzymeSteadyState:enzymeSteadyState,clearanceFactor:clearanceFactor,normalizeFm:normalizeFm,
+  revFactors:revFactors,setPreset:setPreset,PRESETS:PRESETS,VICTIM:VICTIM,
+  get lastResult(){return lastResult;}};
+})();
+</script>
+</body>
+</html>
